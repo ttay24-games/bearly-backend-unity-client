@@ -1,0 +1,163 @@
+name: Update gRPC client
+
+# Regenerates the bundled Bearly backend gRPC client against the latest proto.
+#
+# Architecture (hybrid NuGet route):
+#   - The proto + the TG24.BearlyBackend.GrpcClients .NET project live in the
+#     PRIVATE repo ttay24-games/TG24.BearlyBackend, which publishes the client
+#     as a NuGet package to its private GitHub Packages feed on each proto change.
+#   - This workflow pulls a pinned version of that NuGet package, extracts the
+#     managed assemblies, and bundles them into the PUBLIC UPM package so that
+#     public OpenUPM consumers stay self-contained and never need to auth to the
+#     private feed.
+#   - It opens a PR with a `feat:` commit; merging that PR lets the Release
+#     workflow (semantic-release) cut a new version that OpenUPM ships.
+#
+# Triggers:
+#   - Manual (workflow_dispatch) with an optional explicit client version.
+#   - repository_dispatch from the backend repo when it publishes a new client
+#     (send type: grpc-client-published, client_payload.version: "X.Y.Z").
+
+on:
+  workflow_dispatch:
+    inputs:
+      client_version:
+        description: 'TG24.BearlyBackend.GrpcClients NuGet version (blank = latest)'
+        required: false
+        default: ''
+  repository_dispatch:
+    types: [grpc-client-published]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  PACKAGE_ID: TG24.BearlyBackend.GrpcClients
+  # Managed plugins land here inside the UPM package.
+  PLUGINS_DIR: TG24.BearlyBackendClient/Packages/com.tg24.bearlybackendclient/Runtime/Plugins/mac
+  NUGET_FEED: https://nuget.pkg.github.com/ttay24-games/index.json
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          lfs: true
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Configure private NuGet feed
+        env:
+          # PAT with read:packages scope on ttay24-games (the private feed).
+          NUGET_TOKEN: ${{ secrets.GRPC_CLIENT_NUGET_TOKEN }}
+        run: |
+          dotnet nuget add source "$NUGET_FEED" \
+            --name github \
+            --username ttay24-games \
+            --password "$NUGET_TOKEN" \
+            --store-password-in-clear-text
+
+      - name: Resolve & restore client package
+        id: restore
+        run: |
+          set -euo pipefail
+          REQ='${{ github.event.inputs.client_version }}${{ github.event.client_payload.version }}'
+          VER_SPEC="${REQ:-*}"   # empty -> "*" (floating to latest stable)
+
+          mkdir -p _resolve && cd _resolve
+          cat > resolve.csproj <<EOF
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>netstandard2.1</TargetFramework>
+              <EnableDefaultItems>false</EnableDefaultItems>
+              <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="${PACKAGE_ID}" Version="${VER_SPEC}" />
+            </ItemGroup>
+          </Project>
+          EOF
+
+          dotnet build resolve.csproj -c Release -o build_out
+
+          # The exact version NuGet resolved (handles the "*" latest case).
+          RESOLVED=$(jq -r --arg id "$PACKAGE_ID" \
+            '.libraries | keys[] | select(ascii_downcase | startswith(($id|ascii_downcase) + "/"))' \
+            obj/project.assets.json | head -n1 | cut -d/ -f2)
+          echo "Resolved $PACKAGE_ID version: $RESOLVED"
+          echo "version=$RESOLVED" >> "$GITHUB_OUTPUT"
+
+      - name: Bundle assemblies into the UPM package
+        run: |
+          set -euo pipefail
+          OUT="_resolve/build_out"
+
+          # Refresh managed assemblies, preserving existing *.meta GUIDs so Unity
+          # asset references stay stable across regenerations.
+          find "$PLUGINS_DIR" -maxdepth 1 -type f \
+            \( -name '*.dll' -o -name '*.pdb' \) -delete
+
+          for src in "$OUT"/*.dll; do
+            name=$(basename "$src")
+            # Skip the throwaway resolver assembly.
+            [ "$name" = "resolve.dll" ] && continue
+            cp "$src" "$PLUGINS_DIR/$name"
+          done
+          # Keep the client's own symbols if present.
+          if [ -f "$OUT/${PACKAGE_ID}.pdb" ]; then
+            cp "$OUT/${PACKAGE_ID}.pdb" "$PLUGINS_DIR/${PACKAGE_ID}.pdb"
+          fi
+
+          # Generate a minimal .meta for any assembly that doesn't have one yet.
+          # GUID is derived deterministically from the file name so it is stable
+          # if the same assembly is removed and re-added later.
+          for f in "$PLUGINS_DIR"/*.dll "$PLUGINS_DIR"/*.pdb; do
+            [ -e "$f" ] || continue
+            if [ ! -f "$f.meta" ]; then
+              guid=$(printf '%s' "$(basename "$f")" | md5sum | cut -c1-32)
+              printf 'fileFormatVersion: 2\nguid: %s\n' "$guid" > "$f.meta"
+            fi
+          done
+
+          echo "Bundled assemblies:"
+          ls -1 "$PLUGINS_DIR"/*.dll
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.restore.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes — client already up to date at $VERSION."
+            exit 0
+          fi
+
+          BRANCH="bot/update-grpc-client-${VERSION}"
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git lfs install --local
+          git checkout -B "$BRANCH"
+          git add -A
+          git commit -m "feat: update ${PACKAGE_ID} to ${VERSION}
+
+          Regenerated the bundled Bearly backend gRPC client against the latest
+          proto (NuGet ${PACKAGE_ID} v${VERSION})."
+          git push -f -u origin "$BRANCH"
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "feat: update gRPC client to ${VERSION}" \
+            --body "Automated regeneration of the bundled \`${PACKAGE_ID}\` assemblies against the latest Bearly backend proto (NuGet v${VERSION}).
+
+          Merging this PR triggers a \`feat\` release via semantic-release, which OpenUPM ships." \
+            || echo "PR already exists for $BRANCH"

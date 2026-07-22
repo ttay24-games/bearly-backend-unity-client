@@ -1,3 +1,0 @@
-package.versioned_files = ["TG24.BearlyBackendClient/Packages/com.tg24.bearlybackendclient/package.json"]
-bot.releases.enabled = true
-package.changelog = "CHANGELOG.md"

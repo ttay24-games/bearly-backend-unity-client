@@ -1,0 +1,55 @@
+name: Release
+
+# Semantic versioning + release for the Unity (UPM) package.
+#
+# On every push to main, semantic-release inspects the Conventional Commit
+# messages since the last "v*" tag, decides the next version, writes it into
+# the package's package.json, updates CHANGELOG.md, commits, tags "vX.Y.Z" and
+# publishes a GitHub Release. OpenUPM auto-builds the package from that tag /
+# release, so there is no separate publish step here.
+#
+# This replaces the previous knope-based release flow.
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write       # push the release commit + tag, create the GitHub Release
+  issues: write         # semantic-release comments on released issues/PRs
+  pull-requests: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # full history so semantic-release can read tags
+          persist-credentials: true # reuse the token for the release commit push
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install semantic-release
+        run: >-
+          npm install --no-save
+          semantic-release
+          @semantic-release/commit-analyzer
+          @semantic-release/release-notes-generator
+          @semantic-release/changelog
+          @semantic-release/exec
+          @semantic-release/git
+          @semantic-release/github
+
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx semantic-release
