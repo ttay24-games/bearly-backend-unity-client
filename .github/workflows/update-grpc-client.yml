@@ -31,6 +31,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  packages: read   # read the private client package via the built-in GITHUB_TOKEN
+                   # (requires this repo to be on the package's access list)
 
 env:
   PACKAGE_ID: TG24.BearlyBackend.GrpcClients
@@ -56,12 +58,14 @@ jobs:
 
       - name: Configure private NuGet feed
         env:
-          # PAT with read:packages scope on ttay24-games (the private feed).
-          NUGET_TOKEN: ${{ secrets.GRPC_CLIENT_NUGET_TOKEN }}
+          # No stored secret: the built-in GITHUB_TOKEN can read the private
+          # client package because this repo is on the package's access list
+          # (Package settings -> Manage Actions access -> add this repo, Read).
+          NUGET_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           dotnet nuget add source "$NUGET_FEED" \
             --name github \
-            --username ttay24-games \
+            --username "${{ github.actor }}" \
             --password "$NUGET_TOKEN" \
             --store-password-in-clear-text
 

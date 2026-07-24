@@ -69,12 +69,37 @@ This repo can't drive that private repo; it needs, on each proto change:
        client-payload: '{"version": "${{ steps.pack.outputs.version }}"}'
    ```
 
-## Required secrets (this repo)
+## Credentials (this repo)
 
-| Secret | Used by | Scope |
+No PAT and no stored package secret are required. Both workflows use the
+built-in `GITHUB_TOKEN`:
+
+| Token | Used by | How it gets access |
 | --- | --- | --- |
-| `GRPC_CLIENT_NUGET_TOKEN` | `update-grpc-client.yml` | PAT with `read:packages` on `ttay24-games`, to read the private NuGet feed |
-| `GITHUB_TOKEN` (built-in) | both workflows | default; pushes the release commit/tag and opens the update PR |
+| `GITHUB_TOKEN` (built-in) | `release.yml` | pushes the release commit/tag and creates the GitHub Release (same-repo, native) |
+| `GITHUB_TOKEN` (built-in) | `update-grpc-client.yml` | reads the private client package via a one-time repo-access grant (below); opens the update PR |
+
+### One-time setup: grant this repo read access to the private package
+
+The client NuGet package lives in the private `TG24.BearlyBackend` repo, so
+this repo's `GITHUB_TOKEN` needs to be added to the package's access list once:
+
+1. Publish `TG24.BearlyBackend.GrpcClients` to GitHub Packages at least once
+   (so the package exists).
+2. Open the package: org **Packages** tab → `TG24.BearlyBackend.GrpcClients`
+   → **Package settings**.
+3. Under **Manage Actions access**, add `bearly-backend-unity-client` with the
+   **Read** role.
+
+That's it — `update-grpc-client.yml` requests `permissions: packages: read` and
+authenticates with `GITHUB_TOKEN`; no secret to store or rotate.
+
+> The repo-access grant + `GITHUB_TOKEN` path is rock-solid for `ghcr`
+> containers and generally works for the NuGet registry. On the very first run,
+> confirm the restore step authenticates; if GitHub Packages ever rejects the
+> built-in token for this package type, fall back to a short-lived GitHub App
+> token (`actions/create-github-app-token` with `packages: read`) — the rest of
+> the workflow is unchanged.
 
 Notes / caveats worth knowing:
 
