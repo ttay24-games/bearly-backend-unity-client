@@ -24,7 +24,8 @@
         "runtime": {
           "lib/netstandard2.0/Google.Protobuf.dll": {
             "assemblyVersion": "3.33.1.0",
-            "fileVersion": "3.33.1.0"
+            "fileVersion": "3.33.1.0",
+            "localPath": "Google.Protobuf.dll"
           }
         }
       },
@@ -32,7 +33,8 @@
         "runtime": {
           "lib/netstandard2.1/Grpc.Core.Api.dll": {
             "assemblyVersion": "2.0.0.0",
-            "fileVersion": "2.76.0.0"
+            "fileVersion": "2.76.0.0",
+            "localPath": "Grpc.Core.Api.dll"
           }
         }
       },
@@ -40,7 +42,8 @@
         "runtime": {
           "lib/netstandard2.0/System.Buffers.dll": {
             "assemblyVersion": "4.0.2.0",
-            "fileVersion": "4.6.25519.3"
+            "fileVersion": "4.6.25519.3",
+            "localPath": "System.Buffers.dll"
           }
         }
       },
@@ -53,7 +56,8 @@
         "runtime": {
           "lib/netstandard2.0/System.Memory.dll": {
             "assemblyVersion": "4.0.1.1",
-            "fileVersion": "4.6.27617.2"
+            "fileVersion": "4.6.27617.2",
+            "localPath": "System.Memory.dll"
           }
         }
       },
@@ -61,7 +65,8 @@
         "runtime": {
           "lib/netstandard2.0/System.Numerics.Vectors.dll": {
             "assemblyVersion": "4.1.3.0",
-            "fileVersion": "4.6.25519.3"
+            "fileVersion": "4.6.25519.3",
+            "localPath": "System.Numerics.Vectors.dll"
           }
         }
       },
@@ -69,7 +74,8 @@
         "runtime": {
           "lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll": {
             "assemblyVersion": "4.0.4.1",
-            "fileVersion": "4.0.0.0"
+            "fileVersion": "4.6.26919.2",
+            "localPath": "System.Runtime.CompilerServices.Unsafe.dll"
           }
         }
       }
